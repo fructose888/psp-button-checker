@@ -1,22 +1,43 @@
-# PSP Button Checker 1.0
+# PSP Button Checker
 
-PSP-2000向け、純正FWで使用できる単体の入力診断アプリ。Godotランタイムとは独立したプロジェクト。
+A standalone button and analog-stick tester for Sony PlayStation Portable (PSP). Built in C with PSPDEV, without Godot or custom firmware.
 
-- 十字キー、○×△□、L/R、START、SELECTの12ボタンをリアルタイムで表示。
-- 緑の星印は押下中、橙の+は少なくとも一度検出済み。
-- アナログスティックの0〜255生値と起動してからの最小・最大を表示。中心はおおむね128。
-- ホームボタンは通常のPSP終了メニューを開く。STARTは終了せず検査用。
-- HOME、音量、画面輝度などのシステム専用操作は通常ユーザーモードの検査対象外。
+[Download the latest release](https://github.com/fructose888/psp-button-checker/releases/latest)
+
+## Features
+
+- Tests all 12 standard game buttons: D-pad, Triangle/Circle/Cross/Square, L/R, START and SELECT.
+- Green `*` means held down; amber `+` means detected at least once. A counter shows the number tested.
+- Shows the analog stick's raw X/Y coordinates (0–255), live position, and observed minima/maxima.
+- START and SELECT are test buttons, not exit shortcuts. The system HOME menu is used to exit.
+- No firmware modification, installation utility, or network access required.
+
+HOME, volume and display/sound system controls are not part of the 12-button game-input test.
+
+## Installation / インストール
+
+1. Download and extract the release ZIP.
+2. Connect the PSP in USB mode and copy the `PSP/GAME/PSPButtonChecker/` folder from the ZIP to the root of the Memory Stick (so the resulting path is `PSP/GAME/PSPButtonChecker/EBOOT.PBP`).
+3. Safely disconnect USB, then launch **PSP Button Checker** under Game → Memory Stick.
+4. Press each button and move the analog stick. Use HOME to exit.
+
+PSP-2000の実機で起動・動作確認済みです（2026-12-29）。未検証の機種・ファームウェアでの動作は保証しません。
 
 ## Build
 
-PSPDEV v20261203, GCC 15.2.0, make.
-`export PSPDEV=/path/to/pspdev; export PATH="$PSPDEV/bin:$PATH"; make`
-指定の純正FW向けPRXパッケージを生成。
+Requires [PSPDEV v20261203](https://github.com/pspdev/pspdev/releases/tag/v20261203) (GCC 15.2.0), GNU make and a supported development environment.
 
-## Install
+```sh
+export PSPDEV=/path/to/pspdev
+export PATH="$PSPDEV/bin:$PATH"
+make
+```
 
-EBOOT.PBP をメモリースティックの PSP/GAME/PSPButtonChecker/ にコピーする。
-ゲーム → メモリースティックから起動。既存のGodotテストプログラムとは別フォルダ。
+The Makefile builds and packages a user-mode PRX for official firmware using PSPDEV's supported signing tools. Copy the resulting `EBOOT.PBP` into a separate folder under `PSP/GAME`.
 
-実機での入力値・各ボタンの動作は実機確認が必要。
+## Dependencies and notices
+
+Third-party license notices are in [third-party-licenses](third-party-licenses/).
+The build uses the PSPDEV toolchain and its bundled [PSPSDK](https://github.com/pspdev/pspsdk), [newlib](https://sourceware.org/newlib/) and pthread-embedded. The exact toolchain release and corresponding source links are available from the PSPDEV release above.
+
+This project is an independent utility, not affiliated with Sony Interactive Entertainment. PSP and PlayStation are trademarks of their respective owners.
