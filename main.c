@@ -57,13 +57,13 @@ static void draw_grid(unsigned x,unsigned y){
  for(int row=0;row<H;row++){char s[W+3];s[0]='|';s[W+1]='|';s[W+2]=0;for(int col=0;col<W;col++)s[col+1]=(col==px&&row==py)?'@':(col==W/2&&row==H/2)?'+':'.';at(3,22+row,WHITE,s);}
 }
 static void main_screen(void){
- char b[68];at(2,0,AQUA,"PSP BUTTON CHECKER v1.2");snprintf(b,sizeof(b),"TESTED %02d/12 %s",count_bits(seen),(seen==ALL_BUTTONS)?"ALL OK":"      ");at(42,0,seen==ALL_BUTTONS?GREEN:WHITE,b);
+ char b[68];at(2,0,AQUA,"PSP BUTTON CHECKER v1.2.1");int total=count_bits(seen)+count_bits(sys_seen);snprintf(b,sizeof(b),"TESTED %02d/16 %s",total,total==16?"ALL OK":"      ");at(42,0,total==16?GREEN:WHITE,b);
  at(2,2,WHITE,"*=pressed  +=detected  blank=not tested");
  line(3,MUTED,"SYSTEM ?: unverified or firmware-filtered, not a failure.");
  at(24,5,AQUA,"DIGITAL BUTTONS");for(unsigned i=0;i<sizeof(buttons)/sizeof(buttons[0]);++i)draw_button(&buttons[i],raw_now,seen);
  at(2,19,AQUA,"SYSTEM");
  for(int i=0;i<4;i++){unsigned bit=sysbuttons[i].mask;char mark=(raw_now&bit)?'*':(sys_seen&bit)?'+':'?';snprintf(b,sizeof(b),"[%c%-5s]",mark,sysbuttons[i].name);at(sysbuttons[i].x,19,mark=='*'?GREEN:mark=='+'?AMBER:MUTED,b);}
- at(2,20,AQUA,"ANALOG STICK");snprintf(b,sizeof(b),"System detected: %d/4",count_bits(sys_seen));at(28,20,sys_seen==ALL_SYSTEM?GREEN:WHITE,b);draw_grid(xnow,ynow);
+ at(2,20,AQUA,"ANALOG STICK");snprintf(b,sizeof(b),"Game %d/12 | System %d/4",count_bits(seen),count_bits(sys_seen));at(28,20,sys_seen==ALL_SYSTEM?GREEN:WHITE,b);draw_grid(xnow,ynow);
  at(28,22,WHITE,"Raw position (0..255)");
  snprintf(b,sizeof(b),"X %3d  Y %3d  (center ~128)",xnow,ynow);at(28,23,GREEN,b);
  at(28,25,WHITE,"Min / Max since start");snprintf(b,sizeof(b),"X %3d/%3d   Y %3d/%3d",xmin,xmax,ymin,ymax);at(28,26,WHITE,b);
@@ -89,7 +89,7 @@ static int bmp_write(int fd){
  }if(!write_all(fd,row,ROW))return 0;}return 1;
 }
 static int report_write(int fd){
- char b[256];int n=snprintf(b,sizeof(b),"PSP Button Checker v1.2\r\nStandard buttons: %d/12 detected\r\n",count_bits(seen));if(n<0||n>=(int)sizeof(b)||!write_all(fd,b,n))return 0;
+ char b[256];int n=snprintf(b,sizeof(b),"PSP Button Checker v1.2.1\r\nTotal buttons: %d/16 detected\r\nStandard buttons: %d/12 detected\r\nSystem buttons: %d/4 detected\r\n",count_bits(seen)+count_bits(sys_seen),count_bits(seen),count_bits(sys_seen));if(n<0||n>=(int)sizeof(b)||!write_all(fd,b,n))return 0;
  for(unsigned i=0;i<sizeof(buttons)/sizeof(buttons[0]);i++){n=snprintf(b,sizeof(b),"%-10s %s\r\n",buttons[i].name,(seen&buttons[i].mask)?"DETECTED":"UNVERIFIED");if(n<0||n>=(int)sizeof(b)||!write_all(fd,b,n))return 0;}
  n=snprintf(b,sizeof(b),"\r\nAnalog raw X=%d Y=%d\r\nX min=%d max=%d; Y min=%d max=%d\r\nRaw mask=%08X\r\n",xnow,ynow,xmin,xmax,ymin,ymax,raw_now);if(n<0||n>=(int)sizeof(b)||!write_all(fd,b,n))return 0;
  for(int i=0;i<4;i++){n=snprintf(b,sizeof(b),"%s raw=%s\r\n",sysbuttons[i].name,raw_name(sysbuttons[i].mask));if(n<0||n>=(int)sizeof(b)||!write_all(fd,b,n))return 0;}
