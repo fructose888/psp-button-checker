@@ -35,10 +35,11 @@ static unsigned seen=0,raw_now=0;
 static int xmin=255,xmax=0,ymin=255,ymax=0,xnow=128,ynow=128;
 
 static int tone_channel=-1, tone_thread_id=-1;
-static volatile unsigned tone_blocks=0, tone_request=0, beep_blocks=0;
+static volatile unsigned tone_blocks=0, tone_request=0, beep_blocks=0, tone_mask=3, left_requests=0, right_requests=0;
 static volatile int tone_error=0;
 static short tone[2048] __attribute__((aligned(64)));
 static short silence[2048] __attribute__((aligned(64)));
+static short tone_left[2048] __attribute__((aligned(64))),tone_right[2048] __attribute__((aligned(64)));
 static char save_status[68]="Hold START+SELECT 1.2s to save BMP + TXT";
 static volatile int quitting=0;
 static int exit_callback(int a,int b,void*c){(void)a;(void)b;(void)c;quitting=1;return 0;}
@@ -53,10 +54,11 @@ static void draw_grid(unsigned x,unsigned y){
  for(int row=0;row<H;row++){char s[W+3];s[0]='|';s[W+1]='|';s[W+2]=0;for(int col=0;col<W;col++)s[col+1]=(col==px&&row==py)?'@':(col==W/2&&row==H/2)?'+':'.';at(3,22+row,WHITE,s);}
 }
 static void main_screen(void){
- char b[68];at(2,0,AQUA,"PSP BUTTON CHECKER v1.3");int total=count_bits(seen);snprintf(b,sizeof(b),"TESTED %02d/12 %s",total,total==12?"ALL OK":"      ");at(42,0,total==12?GREEN:WHITE,b);
+ char b[68];at(2,0,AQUA,"PSP BUTTON CHECKER v1.3.1");int total=count_bits(seen);snprintf(b,sizeof(b),"TESTED %02d/12 %s",total,total==12?"ALL OK":"      ");at(42,0,total==12?GREEN:WHITE,b);
  at(2,2,WHITE,"*=pressed  +=detected  blank=not tested");
  line(3,MUTED,"Volume/brightness/NOTE are handled by PSP firmware.");
  at(24,5,AQUA,"DIGITAL BUTTONS");for(unsigned i=0;i<sizeof(buttons)/sizeof(buttons[0]);++i)draw_button(&buttons[i],raw_now,seen);
+ line(19,AQUA,"Audio: L = left speaker | R = right | others = both");
  at(2,20,AQUA,"ANALOG STICK");draw_grid(xnow,ynow);
  at(28,22,WHITE,"Raw position (0..255)");
  snprintf(b,sizeof(b),"X %3d  Y %3d  (center ~128)",xnow,ynow);at(28,23,GREEN,b);
@@ -68,10 +70,11 @@ static void main_screen(void){
 }
 static int tone_worker(SceSize argc,void*args){
  (void)argc;(void)args;
- unsigned handled=0, remaining=0;
+ unsigned handled=0, remaining=0, channels=3;
  while(!quitting){
-  unsigned requested=tone_request;if(requested!=handled){handled=requested;remaining=3;}
-  int rc=sceAudioOutputPannedBlocking(tone_channel,0x6000,0x6000,remaining?tone:silence);
+  unsigned requested=tone_request;if(requested!=handled){handled=requested;channels=tone_mask;remaining=3;}
+  short *buf=remaining?(channels==1?tone_left:channels==2?tone_right:tone):silence;
+  int rc=sceAudioOutputPannedBlocking(tone_channel,channels&1?0x6000:0,channels&2?0x6000:0,buf);
   if(rc<0){tone_error=rc;break;}
   tone_blocks++;if(remaining){remaining--;beep_blocks++;}
  }
@@ -84,8 +87,8 @@ static void tone_stop(void){
 static void tone_start(void){
  /* 689 Hz diagnostic sine wave: sixteen full cycles per stereo buffer. */
  static const short wave[64]={0,539,1073,1597,2105,2593,3056,3489,3889,4252,4573,4851,5081,5263,5394,5474,5500,5474,5394,5263,5081,4851,4573,4252,3889,3489,3056,2593,2105,1597,1073,539,0,-539,-1073,-1597,-2105,-2593,-3056,-3489,-3889,-4252,-4573,-4851,-5081,-5263,-5394,-5474,-5500,-5474,-5394,-5263,-5081,-4851,-4573,-4252,-3889,-3489,-3056,-2593,-2105,-1597,-1073,-539};
- for(int i=0;i<1024;i++)tone[2*i]=tone[2*i+1]=wave[i%64];
- sceKernelDcacheWritebackRange(tone,sizeof tone);sceKernelDcacheWritebackRange(silence,sizeof silence);
+ for(int i=0;i<1024;i++){tone[2*i]=tone[2*i+1]=wave[i%64];tone_left[2*i]=wave[i%64];tone_left[2*i+1]=0;tone_right[2*i]=0;tone_right[2*i+1]=wave[i%64];}
+ sceKernelDcacheWritebackRange(tone,sizeof tone);sceKernelDcacheWritebackRange(silence,sizeof silence);sceKernelDcacheWritebackRange(tone_left,sizeof tone_left);sceKernelDcacheWritebackRange(tone_right,sizeof tone_right);
  tone_channel=sceAudioChReserve(-1,1024,PSP_AUDIO_FORMAT_STEREO);
  if(tone_channel<0){tone_error=tone_channel;return;}
  tone_thread_id=sceKernelCreateThread("Quiet tone",tone_worker,0x19,0x2000,THREAD_ATTR_USER,NULL);
@@ -107,10 +110,10 @@ static int bmp_write(int fd){
  }if(!write_all(fd,row,ROW))return 0;}return 1;
 }
 static int report_write(int fd){
- char b[256];int n=snprintf(b,sizeof(b),"PSP Button Checker v1.3\r\nStandard buttons: %d/12 detected\r\n",count_bits(seen));if(n<0||n>=(int)sizeof(b)||!write_all(fd,b,n))return 0;
+ char b[256];int n=snprintf(b,sizeof(b),"PSP Button Checker v1.3.1\r\nStandard buttons: %d/12 detected\r\n",count_bits(seen));if(n<0||n>=(int)sizeof(b)||!write_all(fd,b,n))return 0;
  for(unsigned i=0;i<sizeof(buttons)/sizeof(buttons[0]);i++){n=snprintf(b,sizeof(b),"%-10s %s\r\n",buttons[i].name,(seen&buttons[i].mask)?"DETECTED":"UNVERIFIED");if(n<0||n>=(int)sizeof(b)||!write_all(fd,b,n))return 0;}
  n=snprintf(b,sizeof(b),"\r\nAnalog raw X=%d Y=%d\r\nX min=%d max=%d; Y min=%d max=%d\r\nRaw mask=%08X\r\n",xnow,ynow,xmin,xmax,ymin,ymax,raw_now);if(n<0||n>=(int)sizeof(b)||!write_all(fd,b,n))return 0;
- n=snprintf(b,sizeof(b),"Audio buffers sent=%u, beep buffers=%u, press triggers=%u, error=%08X\r\n",tone_blocks,beep_blocks,tone_request,(unsigned)tone_error);if(n<0||n>=(int)sizeof(b)||!write_all(fd,b,n))return 0;
+ n=snprintf(b,sizeof(b),"Audio buffers sent=%u, beep buffers=%u, press triggers=%u, L-only=%u, R-only=%u, error=%08X\r\n",tone_blocks,beep_blocks,tone_request,left_requests,right_requests,(unsigned)tone_error);if(n<0||n>=(int)sizeof(b)||!write_all(fd,b,n))return 0;
  static const char note[]="\r\nVolume, brightness, and NOTE are firmware-controlled and not directly tested. Analog range is measured, not a pass/fail threshold.\r\n";
  return write_all(fd,note,sizeof(note)-1);
 }
@@ -143,12 +146,13 @@ int main(void){
   static unsigned frame=0;
   frame++;
   raw_now=0;
-  if(frame==20)raw_now=ALL_BUTTONS;
-  if(frame==30)raw_now=PSP_CTRL_CIRCLE;
+  if(frame==10)raw_now=PSP_CTRL_LTRIGGER;
+  if(frame==20)raw_now=PSP_CTRL_RTRIGGER;
+  if(frame==30)raw_now=ALL_BUTTONS;
   if(frame==40)raw_now=PSP_CTRL_CROSS;
   if((frame>=50&&frame<145)||(frame>=175&&frame<270))raw_now=SAVE_KEYS;
 #endif
-  if(raw_now&~old){tone_request++;}old=raw_now;
+  unsigned edge=raw_now&~old;if(edge){tone_mask=edge==PSP_CTRL_LTRIGGER?1:edge==PSP_CTRL_RTRIGGER?2:3;if(tone_mask==1)left_requests++;if(tone_mask==2)right_requests++;tone_request++;}old=raw_now;
   xnow=pad.Lx;ynow=pad.Ly;
   seen|=raw_now&ALL_BUTTONS;
   if(xnow<xmin)xmin=xnow;
