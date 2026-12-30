@@ -10,7 +10,7 @@
 #include <stdint.h>
 #include <string.h>
 
-PSP_MODULE_INFO("PSP Button Checker", 0, 1, 1);
+PSP_MODULE_INFO("PSP Button Checker", 0, 1, 2);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 #define BG 0xff18120d
 #define WHITE 0xffeee9dc
@@ -22,7 +22,7 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 #define ALL_BUTTONS (PSP_CTRL_UP|PSP_CTRL_DOWN|PSP_CTRL_LEFT|PSP_CTRL_RIGHT|PSP_CTRL_LTRIGGER|PSP_CTRL_RTRIGGER|PSP_CTRL_TRIANGLE|PSP_CTRL_CIRCLE|PSP_CTRL_CROSS|PSP_CTRL_SQUARE|PSP_CTRL_SELECT|PSP_CTRL_START)
 #define ALL_SYSTEM (PSP_CTRL_VOLUP|PSP_CTRL_VOLDOWN|PSP_CTRL_SCREEN|PSP_CTRL_NOTE)
 #define SAVE_KEYS (PSP_CTRL_START|PSP_CTRL_SELECT)
-#define MANUAL_KEYS (PSP_CTRL_LTRIGGER|PSP_CTRL_RTRIGGER|PSP_CTRL_SELECT)
+#define TONE_KEYS (PSP_CTRL_LTRIGGER|PSP_CTRL_RTRIGGER|PSP_CTRL_SELECT)
 
 typedef struct { unsigned mask; const char *name; int x,y; } Button;
 static const Button buttons[] = {
@@ -39,7 +39,7 @@ static const Button sysbuttons[]={
 };
 static unsigned seen=0,sys_seen=0,raw_now=0;
 static int xmin=255,xmax=0,ymin=255,ymax=0,xnow=128,ynow=128;
-static int manual[4]={0,0,0,0}, page=0, selected=0;
+
 static int tone_channel=-1;
 static short tone[1024] __attribute__((aligned(64)));
 static char save_status[68]="Hold START+SELECT 1.2s to save BMP + TXT";
@@ -51,39 +51,26 @@ static void at(int x,int y,unsigned c,const char*s){pspDebugScreenSetXY(x,y);psp
 static void line(int y,unsigned c,const char*s){char b[67];snprintf(b,sizeof(b),"%-64.64s",s);at(1,y,c,b);}
 static int count_bits(unsigned u){int n=0;while(u){u&=u-1;++n;}return n;}
 static void draw_button(const Button*b,unsigned now,unsigned bits){char s[20];unsigned c=(now&b->mask)?GREEN:((bits&b->mask)?AMBER:MUTED);snprintf(s,sizeof(s),"[%c%-8s]",(now&b->mask)?'*':((bits&b->mask)?'+':' '),b->name);at(b->x,b->y,c,s);}
-static const char *manual_name(int m){return m==1?"CONFIRMED":m==2?"ISSUE":"UNVERIFIED";}
 static const char *raw_name(unsigned flag){return (sys_seen&flag)?"DETECTED":"NOT DETECTED / MAY BE FILTERED";}
 static void draw_grid(unsigned x,unsigned y){
  enum{W=19,H=7};int px=(int)(x*(W-1)+127)/255,py=(int)(y*(H-1)+127)/255;
  for(int row=0;row<H;row++){char s[W+3];s[0]='|';s[W+1]='|';s[W+2]=0;for(int col=0;col<W;col++)s[col+1]=(col==px&&row==py)?'@':(col==W/2&&row==H/2)?'+':'.';at(3,22+row,WHITE,s);}
 }
 static void main_screen(void){
- char b[68];at(2,0,AQUA,"PSP BUTTON CHECKER v1.1");snprintf(b,sizeof(b),"TESTED %02d/12 %s",count_bits(seen),(seen==ALL_BUTTONS)?"ALL OK":"      ");at(42,0,seen==ALL_BUTTONS?GREEN:WHITE,b);
- at(2,2,WHITE,"*=pressed  +=detected  M=manual OK  !=manual issue");
- line(3,MUTED,"SYSTEM ?: unverified or firmware-filtered; manual check below.");
+ char b[68];at(2,0,AQUA,"PSP BUTTON CHECKER v1.2");snprintf(b,sizeof(b),"TESTED %02d/12 %s",count_bits(seen),(seen==ALL_BUTTONS)?"ALL OK":"      ");at(42,0,seen==ALL_BUTTONS?GREEN:WHITE,b);
+ at(2,2,WHITE,"*=pressed  +=detected  blank=not tested");
+ line(3,MUTED,"SYSTEM ?: unverified or firmware-filtered, not a failure.");
  at(24,5,AQUA,"DIGITAL BUTTONS");for(unsigned i=0;i<sizeof(buttons)/sizeof(buttons[0]);++i)draw_button(&buttons[i],raw_now,seen);
  at(2,19,AQUA,"SYSTEM");
- for(int i=0;i<4;i++){unsigned bit=sysbuttons[i].mask;char mark=(raw_now&bit)?'*':manual[i]==2?'!':(sys_seen&bit)?'+':manual[i]==1?'M':'?';snprintf(b,sizeof(b),"[%c%-5s]",mark,sysbuttons[i].name);at(sysbuttons[i].x,19,mark=='*'||mark=='M'?GREEN:mark=='+'?AMBER:mark=='!'?RED:MUTED,b);}
- at(2,20,AQUA,"ANALOG STICK");draw_grid(xnow,ynow);
+ for(int i=0;i<4;i++){unsigned bit=sysbuttons[i].mask;char mark=(raw_now&bit)?'*':(sys_seen&bit)?'+':'?';snprintf(b,sizeof(b),"[%c%-5s]",mark,sysbuttons[i].name);at(sysbuttons[i].x,19,mark=='*'?GREEN:mark=='+'?AMBER:MUTED,b);}
+ at(2,20,AQUA,"ANALOG STICK");snprintf(b,sizeof(b),"System detected: %d/4",count_bits(sys_seen));at(28,20,sys_seen==ALL_SYSTEM?GREEN:WHITE,b);draw_grid(xnow,ynow);
  at(28,22,WHITE,"Raw position (0..255)");
  snprintf(b,sizeof(b),"X %3d  Y %3d  (center ~128)",xnow,ynow);at(28,23,GREEN,b);
  at(28,25,WHITE,"Min / Max since start");snprintf(b,sizeof(b),"X %3d/%3d   Y %3d/%3d",xmin,xmax,ymin,ymax);at(28,26,WHITE,b);
  snprintf(b,sizeof(b),"Raw mask: %08X",raw_now);at(28,28,MUTED,b);
- line(29,AMBER,"Hold L+R+SELECT 1.2s: system button checks");
+ line(29,AMBER,tone_channel>=0?"Hold L+R+SELECT 1.2s: stop test tone":"Hold L+R+SELECT 1.2s: play quiet test tone");
  line(30,WHITE,"HOME: exit | START + SELECT held: save on release");
  line(32,AQUA,save_status);
-}
-static void manual_screen(void){
- at(2,0,AQUA,"SYSTEM BUTTON CHECKS");line(2,WHITE,"Official firmware may hide system-button inputs.");
- line(3,MUTED,"No detected bit is NOT proof of a defective button.");
- char b[68];for(int i=0;i<4;i++){snprintf(b,sizeof(b),"%c %-7s raw:%-4s manual:%s",selected==i?'>':' ',sysbuttons[i].name,(sys_seen&sysbuttons[i].mask)?"YES":"--",manual_name(manual[i]));line(6+i*2,selected==i?AQUA:WHITE,b);}
- const char *h[]={"Press volume +; check system indicator or tone level.","Press volume -; check system indicator or tone level.","Press screen button; check actual brightness changes.","Press note; check sound mode/mute (headphones if needed)."};
- line(16,WHITE,h[selected]);line(18,MUTED,"Check the physical response yourself before marking.");
- line(20,GREEN,"O = works   X = issue   Triangle = clear / unverified");
- line(22,WHITE,"Left / Right: choose button    SELECT: return");
- line(24,tone_channel>=0?AMBER:WHITE,tone_channel>=0?"Square: stop quiet audio test tone":"Square: play quiet audio test tone");
- line(26,MUTED,"Tone does not modify system volume or brightness.");
- line(30,AQUA,"Manual results are separate from automatically detected bits.");
 }
 static void tone_stop(void){if(tone_channel>=0){sceAudioChRelease(tone_channel);tone_channel=-1;}}
 static void tone_start(void){for(int i=0;i<1024;i++){int p=i%100;tone[i]=(short)((p<50?p-25:75-p)*80);}tone_channel=sceAudioChReserve(-1,1024,PSP_AUDIO_FORMAT_MONO);}
@@ -102,11 +89,11 @@ static int bmp_write(int fd){
  }if(!write_all(fd,row,ROW))return 0;}return 1;
 }
 static int report_write(int fd){
- char b[256];int n=snprintf(b,sizeof(b),"PSP Button Checker v1.1\r\nStandard buttons: %d/12 detected\r\n",count_bits(seen));if(n<0||n>=(int)sizeof(b)||!write_all(fd,b,n))return 0;
+ char b[256];int n=snprintf(b,sizeof(b),"PSP Button Checker v1.2\r\nStandard buttons: %d/12 detected\r\n",count_bits(seen));if(n<0||n>=(int)sizeof(b)||!write_all(fd,b,n))return 0;
  for(unsigned i=0;i<sizeof(buttons)/sizeof(buttons[0]);i++){n=snprintf(b,sizeof(b),"%-10s %s\r\n",buttons[i].name,(seen&buttons[i].mask)?"DETECTED":"UNVERIFIED");if(n<0||n>=(int)sizeof(b)||!write_all(fd,b,n))return 0;}
  n=snprintf(b,sizeof(b),"\r\nAnalog raw X=%d Y=%d\r\nX min=%d max=%d; Y min=%d max=%d\r\nRaw mask=%08X\r\n",xnow,ynow,xmin,xmax,ymin,ymax,raw_now);if(n<0||n>=(int)sizeof(b)||!write_all(fd,b,n))return 0;
- for(int i=0;i<4;i++){n=snprintf(b,sizeof(b),"%s raw=%s; manual=%s\r\n",sysbuttons[i].name,raw_name(sysbuttons[i].mask),manual_name(manual[i]));if(n<0||n>=(int)sizeof(b)||!write_all(fd,b,n))return 0;}
- static const char note[]="\r\nSystem button raw absence may be due to firmware filtering. Manual results are user observations, not automatic testing. Analog range is measured, not a pass/fail threshold.\r\n";
+ for(int i=0;i<4;i++){n=snprintf(b,sizeof(b),"%s raw=%s\r\n",sysbuttons[i].name,raw_name(sysbuttons[i].mask));if(n<0||n>=(int)sizeof(b)||!write_all(fd,b,n))return 0;}
+ static const char note[]="\r\nSystem button raw absence may be due to firmware filtering. Analog range is measured, not a pass/fail threshold.\r\n";
  return write_all(fd,note,sizeof(note)-1);
 }
 static void save_result(void){
@@ -128,48 +115,38 @@ static void save_result(void){
 int main(void){
  setup_callbacks();pspDebugScreenInit();pspDebugScreenSetBackColor(BG);pspDebugScreenSetTextColor(WHITE);pspDebugScreenClear();pspDebugScreenEnableBackColor(1);pspDebugScreenClearLineDisable();
  sceCtrlSetSamplingCycle(0);sceCtrlSetSamplingMode(PSP_CTRL_MODE_ANALOG);
- SceCtrlData pad={0};unsigned old=0;uint64_t held=0,manual_held=0;int save_armed=0,page_armed=0;unsigned frame=0;
+ SceCtrlData pad={0};uint64_t held=0,tone_held=0;int save_armed=0,tone_armed=0;
  while(!quitting){
   sceDisplayWaitVblankStart();if(sceCtrlPeekBufferPositive(&pad,1)<=0)continue;
   raw_now=pad.Buttons;
 #ifdef BUTTON_CHECKER_SMOKE
-  /* Isolated emulator-only synthetic controls exercise the real gesture path. */
+  /* Test-only input; ordinary builds never inject button states. */
+  static unsigned frame=0;
+  frame++;
   raw_now=0;
-  if(frame==30)raw_now=ALL_BUTTONS|PSP_CTRL_VOLUP;
-  if((frame>=50&&frame<145)||(frame>=170&&frame<265)||(frame>=520&&frame<615))raw_now=SAVE_KEYS;
-  if(frame>=300&&frame<395)raw_now=MANUAL_KEYS;
-  if(frame==410||frame==418)raw_now=PSP_CTRL_CIRCLE;
-  if(frame==412||frame==416)raw_now=PSP_CTRL_RIGHT;
-  if(frame==414)raw_now=PSP_CTRL_CROSS;
-  if(frame==430||frame==490)raw_now=PSP_CTRL_SQUARE;
-  if(frame==500)raw_now=PSP_CTRL_SELECT;
+  if(frame==20)raw_now=ALL_BUTTONS;
+  if(frame==30)raw_now=PSP_CTRL_VOLUP;
+  if(frame==31)raw_now=PSP_CTRL_VOLDOWN;
+  if(frame==32)raw_now=PSP_CTRL_SCREEN;
+  if(frame==33)raw_now=PSP_CTRL_NOTE;
+  if((frame>=50&&frame<145)||(frame>=175&&frame<270))raw_now=SAVE_KEYS;
+  if((frame>=300&&frame<395)||(frame>=450&&frame<545))raw_now=TONE_KEYS;
 #endif
-  unsigned edge=raw_now&~old;old=raw_now;xnow=pad.Lx;ynow=pad.Ly;
+  xnow=pad.Lx;ynow=pad.Ly;
   seen|=raw_now&ALL_BUTTONS;sys_seen|=raw_now&ALL_SYSTEM;
   if(xnow<xmin)xmin=xnow;
   if(xnow>xmax)xmax=xnow;
   if(ynow<ymin)ymin=ynow;
   if(ynow>ymax)ymax=ynow;
   uint64_t now=sceKernelGetSystemTimeWide();int do_save=0;
-  if(!page){
-   if((raw_now&SAVE_KEYS)==SAVE_KEYS){if(!held)held=now;if(now-held>=1200000)save_armed=1;}
-   else {if(save_armed&&!(raw_now&SAVE_KEYS))do_save=1;if(!(raw_now&SAVE_KEYS)){held=0;save_armed=0;}else if(!save_armed)held=0;}
-   if((raw_now&MANUAL_KEYS)==MANUAL_KEYS){if(!manual_held)manual_held=now;if(now-manual_held>=1200000)page_armed=1;}
-   else if(!(raw_now&MANUAL_KEYS)){if(page_armed){page=1;pspDebugScreenClear();}page_armed=0;manual_held=0;}
-   else if(!page_armed)manual_held=0;
-  }else{
-   if(edge&PSP_CTRL_LEFT)selected=(selected+3)%4;
-   if(edge&PSP_CTRL_RIGHT)selected=(selected+1)%4;
-   if(edge&PSP_CTRL_CIRCLE)manual[selected]=1;
-   if(edge&PSP_CTRL_CROSS)manual[selected]=2;
-   if(edge&PSP_CTRL_TRIANGLE)manual[selected]=0;
-   if(edge&PSP_CTRL_SQUARE){if(tone_channel>=0)tone_stop();else tone_start();}
-   if(edge&PSP_CTRL_SELECT){tone_stop();page=0;pspDebugScreenClear();}
-   if(tone_channel>=0)sceAudioOutput(tone_channel,0x3000,tone);
-  }
-  if(page)manual_screen();else{main_screen();if(save_armed)line(32,GREEN,"Release START + SELECT to save");}
-  if(do_save&&!page){save_result();line(32,AQUA,save_status);}
-  frame++;
+  if((raw_now&SAVE_KEYS)==SAVE_KEYS){if(!held)held=now;if(now-held>=1200000)save_armed=1;}
+  else {if(save_armed&&!(raw_now&SAVE_KEYS))do_save=1;if(!(raw_now&SAVE_KEYS)){held=0;save_armed=0;}else if(!save_armed)held=0;}
+  if((raw_now&TONE_KEYS)==TONE_KEYS){if(!tone_held)tone_held=now;if(now-tone_held>=1200000)tone_armed=1;}
+  else if(!(raw_now&TONE_KEYS)){if(tone_armed){if(tone_channel>=0)tone_stop();else tone_start();}tone_armed=0;tone_held=0;}
+  else if(!tone_armed)tone_held=0;
+  if(tone_channel>=0)sceAudioOutput(tone_channel,0x3000,tone);
+  main_screen();if(save_armed)line(32,GREEN,"Release START + SELECT to save");
+  if(do_save){save_result();line(32,AQUA,save_status);}
  }
  tone_stop();sceKernelExitGame();return 0;
 }

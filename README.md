@@ -10,12 +10,12 @@ A standalone button and analog-stick tester for Sony PlayStation Portable (PSP).
 - Green `*` means held down; amber `+` means detected at least once. A counter shows the number tested.
 - Shows the analog stick's raw X/Y coordinates (0–255), live position, and observed minima/maxima.
 - START and SELECT are individual test buttons; hold both for 1.2 seconds and release to save a new BMP screenshot and TXT report in the app's results folder. HOME exits.
-- Hold L+R+SELECT for 1.2 seconds and release to open assisted system-button checks. Left/right select a button, Circle marks works, Cross marks issue, Triangle clears the manual result, Square toggles a quiet test tone, SELECT returns.
+- All system buttons are tested on the same screen. Hold L+R+SELECT for 1.2 seconds and release to toggle an optional quiet test tone without leaving the screen.
 - No firmware modification, installation utility, or network access required.
 
-Volume +/-, display brightness and music-note system buttons appear separately. User-mode raw bits are displayed if delivered by the firmware; absence does not mean the button is defective. The assisted manual checks record user observations separately. HOME remains system-controlled. No kernel APIs or firmware alterations.
+Volume +/-, display brightness and music-note system buttons appear separately. User-mode raw bits are displayed if delivered by the firmware; absence does not mean the button is defective. No manual judgement is required. HOME remains system-controlled. No kernel APIs or firmware alterations.
 
-The BMP is 480x272, and the TXT lists button detection, analog extrema and manual results. Each save uses a new numbered pair (results/test_0001.bmp and .txt), never overwrites an existing result.
+The BMP is 480x272, and the TXT lists button detection, analog extrema and raw system-button detection. Each save uses a new numbered pair (results/test_0001.bmp and .txt), never overwrites an existing result.
 
 ## Installation / インストール
 
@@ -24,7 +24,7 @@ The BMP is 480x272, and the TXT lists button detection, analog extrema and manua
 3. Safely disconnect USB, then launch **PSP Button Checker** under Game → Memory Stick.
 4. Press each button and move the analog stick. Use HOME to exit.
 
-PSP-2000の実機で起動・動作確認済みです（2026-12-29、v1.0）。v1.1はエミュレーター検証後、実機確認予定。未検証の機種・ファームウェアでの動作は保証しません。
+PSP-2000の実機で起動・動作確認済みです（2026-12-29、v1.0）。v1.2はエミュレーター検証後、実機確認予定。未検証の機種・ファームウェアでの動作は保証しません。
 
 ## Build
 
