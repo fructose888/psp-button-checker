@@ -24,7 +24,7 @@ The BMP is 480x272, and the TXT lists button detection, analog extrema and stere
 3. Safely disconnect USB, then launch **PSP Button Checker** under Game → Memory Stick.
 4. Press each button and move the analog stick. Use HOME to exit.
 
-PSP-2000の実機で起動・動作確認済みです（2026-12-29、v1.0）。v1.3.1はエミュレーター検証後、実機確認予定。未検証の機種・ファームウェアでの動作は保証しません。
+PSP-2000の純正ファームウェアでv1.3.1の実機動作を確認済みです（2026-12-30）。未検証の機種・ファームウェアでの動作は保証しません。
 
 ## Build
 
