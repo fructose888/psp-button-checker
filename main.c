@@ -42,7 +42,7 @@ static int xmin=255,xmax=0,ymin=255,ymax=0,xnow=128,ynow=128;
 static int tone_channel=-1, tone_thread_id=-1;
 static volatile unsigned tone_blocks=0;
 static volatile int tone_error=0;
-static short tone[1024] __attribute__((aligned(64)));
+static short tone[2048] __attribute__((aligned(64)));
 static char save_status[68]="Hold START+SELECT 1.2s to save BMP + TXT";
 static volatile int quitting=0;
 static int exit_callback(int a,int b,void*c){(void)a;(void)b;(void)c;quitting=1;return 0;}
@@ -58,7 +58,7 @@ static void draw_grid(unsigned x,unsigned y){
  for(int row=0;row<H;row++){char s[W+3];s[0]='|';s[W+1]='|';s[W+2]=0;for(int col=0;col<W;col++)s[col+1]=(col==px&&row==py)?'@':(col==W/2&&row==H/2)?'+':'.';at(3,22+row,WHITE,s);}
 }
 static void main_screen(void){
- char b[68];at(2,0,AQUA,"PSP BUTTON CHECKER v1.2.2");int total=count_bits(seen)+count_bits(sys_seen);snprintf(b,sizeof(b),"TESTED %02d/16 %s",total,total==16?"ALL OK":"      ");at(42,0,total==16?GREEN:WHITE,b);
+ char b[68];at(2,0,AQUA,"PSP BUTTON CHECKER v1.2.3");int total=count_bits(seen)+count_bits(sys_seen);snprintf(b,sizeof(b),"TESTED %02d/16 %s",total,total==16?"ALL OK":"      ");at(42,0,total==16?GREEN:WHITE,b);
  at(2,2,WHITE,"*=pressed  +=detected  blank=not tested");
  line(3,MUTED,"SYSTEM ?: unverified or firmware-filtered, not a failure.");
  at(24,5,AQUA,"DIGITAL BUTTONS");for(unsigned i=0;i<sizeof(buttons)/sizeof(buttons[0]);++i)draw_button(&buttons[i],raw_now,seen);
@@ -69,15 +69,15 @@ static void main_screen(void){
  snprintf(b,sizeof(b),"X %3d  Y %3d  (center ~128)",xnow,ynow);at(28,23,GREEN,b);
  at(28,25,WHITE,"Min / Max since start");snprintf(b,sizeof(b),"X %3d/%3d   Y %3d/%3d",xmin,xmax,ymin,ymax);at(28,26,WHITE,b);
  snprintf(b,sizeof(b),"Raw mask: %08X",raw_now);at(28,28,MUTED,b);
- line(29,AMBER,tone_error?"Audio test unavailable":tone_blocks?"Quiet test tone: ON | check volume +/- and NOTE mute":"Quiet test tone: starting...");
+ if(tone_error){snprintf(b,sizeof(b),"Audio error %08X | check speaker/mute",(unsigned)tone_error);line(29,RED,b);}else{snprintf(b,sizeof(b),"Stereo tone: %s | samples sent: %u",tone_blocks?"ON":"STARTING",tone_blocks);line(29,AMBER,b);}
  line(30,WHITE,"HOME: exit | START + SELECT held: save on release");
  line(32,AQUA,save_status);
 }
 static int tone_worker(SceSize argc,void*args){
  (void)argc;(void)args;
  while(!quitting){
-  int rc=sceAudioOutputBlocking(tone_channel,0x3000,tone);
-  if(rc<0){tone_error=1;break;}
+  int rc=sceAudioOutputPannedBlocking(tone_channel,0x6000,0x6000,tone);
+  if(rc<0){tone_error=rc;break;}
   tone_blocks++;
  }
  return 0;
@@ -87,13 +87,15 @@ static void tone_stop(void){
  if(tone_channel>=0){sceAudioChRelease(tone_channel);tone_channel=-1;}
 }
 static void tone_start(void){
- /* 344.5 Hz repeating low-amplitude triangle: 8 complete cycles per buffer. */
- for(int i=0;i<1024;i++){int p=i%128;tone[i]=(short)((p<64?p-32:96-p)*30);}
- tone_channel=sceAudioChReserve(-1,1024,PSP_AUDIO_FORMAT_MONO);
- if(tone_channel<0){tone_error=1;return;}
+ /* 689 Hz diagnostic sine wave: sixteen full cycles per stereo buffer. */
+ static const short wave[64]={0,539,1073,1597,2105,2593,3056,3489,3889,4252,4573,4851,5081,5263,5394,5474,5500,5474,5394,5263,5081,4851,4573,4252,3889,3489,3056,2593,2105,1597,1073,539,0,-539,-1073,-1597,-2105,-2593,-3056,-3489,-3889,-4252,-4573,-4851,-5081,-5263,-5394,-5474,-5500,-5474,-5394,-5263,-5081,-4851,-4573,-4252,-3889,-3489,-3056,-2593,-2105,-1597,-1073,-539};
+ for(int i=0;i<1024;i++)tone[2*i]=tone[2*i+1]=wave[i%64];
+ sceKernelDcacheWritebackRange(tone,sizeof tone);
+ tone_channel=sceAudioChReserve(-1,1024,PSP_AUDIO_FORMAT_STEREO);
+ if(tone_channel<0){tone_error=tone_channel;return;}
  tone_thread_id=sceKernelCreateThread("Quiet tone",tone_worker,0x19,0x2000,THREAD_ATTR_USER,NULL);
- if(tone_thread_id<0){tone_error=1;sceAudioChRelease(tone_channel);tone_channel=-1;return;}
- if(sceKernelStartThread(tone_thread_id,0,NULL)<0){tone_error=1;sceKernelDeleteThread(tone_thread_id);tone_thread_id=-1;sceAudioChRelease(tone_channel);tone_channel=-1;}
+ if(tone_thread_id<0){tone_error=tone_thread_id;sceAudioChRelease(tone_channel);tone_channel=-1;return;}
+ int rc=sceKernelStartThread(tone_thread_id,0,NULL);if(rc<0){tone_error=rc;sceKernelDeleteThread(tone_thread_id);tone_thread_id=-1;sceAudioChRelease(tone_channel);tone_channel=-1;}
 }
 static int write_all(int fd,const void*b,int n){const uint8_t*p=b;while(n>0){int q=sceIoWrite(fd,p,n);if(q<=0)return 0;n-=q;p+=q;}return 1;}
 static void le16(uint8_t*b,unsigned v){b[0]=(uint8_t)v;b[1]=(uint8_t)(v>>8);}
@@ -110,10 +112,11 @@ static int bmp_write(int fd){
  }if(!write_all(fd,row,ROW))return 0;}return 1;
 }
 static int report_write(int fd){
- char b[256];int n=snprintf(b,sizeof(b),"PSP Button Checker v1.2.2\r\nTotal buttons: %d/16 detected\r\nStandard buttons: %d/12 detected\r\nSystem buttons: %d/4 detected\r\n",count_bits(seen)+count_bits(sys_seen),count_bits(seen),count_bits(sys_seen));if(n<0||n>=(int)sizeof(b)||!write_all(fd,b,n))return 0;
+ char b[256];int n=snprintf(b,sizeof(b),"PSP Button Checker v1.2.3\r\nTotal buttons: %d/16 detected\r\nStandard buttons: %d/12 detected\r\nSystem buttons: %d/4 detected\r\n",count_bits(seen)+count_bits(sys_seen),count_bits(seen),count_bits(sys_seen));if(n<0||n>=(int)sizeof(b)||!write_all(fd,b,n))return 0;
  for(unsigned i=0;i<sizeof(buttons)/sizeof(buttons[0]);i++){n=snprintf(b,sizeof(b),"%-10s %s\r\n",buttons[i].name,(seen&buttons[i].mask)?"DETECTED":"UNVERIFIED");if(n<0||n>=(int)sizeof(b)||!write_all(fd,b,n))return 0;}
  n=snprintf(b,sizeof(b),"\r\nAnalog raw X=%d Y=%d\r\nX min=%d max=%d; Y min=%d max=%d\r\nRaw mask=%08X\r\n",xnow,ynow,xmin,xmax,ymin,ymax,raw_now);if(n<0||n>=(int)sizeof(b)||!write_all(fd,b,n))return 0;
  for(int i=0;i<4;i++){n=snprintf(b,sizeof(b),"%s raw=%s\r\n",sysbuttons[i].name,raw_name(sysbuttons[i].mask));if(n<0||n>=(int)sizeof(b)||!write_all(fd,b,n))return 0;}
+ n=snprintf(b,sizeof(b),"Audio buffers sent=%u, error=%08X\r\n",tone_blocks,(unsigned)tone_error);if(n<0||n>=(int)sizeof(b)||!write_all(fd,b,n))return 0;
  static const char note[]="\r\nSystem button raw absence may be due to firmware filtering. Analog range is measured, not a pass/fail threshold.\r\n";
  return write_all(fd,note,sizeof(note)-1);
 }
